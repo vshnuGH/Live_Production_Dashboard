@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Production Dashboard</title>
+
+<!-- Google Font (Bigger & Modern) -->
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;600;700&display=swap" rel="stylesheet">
+
+<style>
+/* === Global Styles === */
+html, body {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background: #f4f6fa;
+  font-family: 'Nunito', sans-serif;
+  color: #111;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden; /* prevent scrollbars */
+}
+
+/* === Title === */
+h1 {
+  text-align: center;
+  margin: 12px 0;
+  font-size: 2rem;
+  color: #ff4f4f;
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  flex-shrink: 0;
+}
+
+/* === Container === */
+.table-container {
+  flex: 1; /* fill remaining space */
+  display: flex;
+  padding: 10px;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+/* === Table Styling === */
+table {
+  width: 100%;
+  height: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  border: 1px solid #bbb;
+  background: #fff;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.15);
+}
+
+th, td {
+  text-align: center;
+  border: 1px solid #ccc;
+  font-weight: 1000 ; 
+  color: #111;
+  word-wrap: break-word;
+  font-size: 23px; /* bigger font */
+  padding: 0 8px; /* remove vertical padding */
+}
+
+/* === Fixed Rows: 5 rows filling screen === */
+tbody tr {
+  height: calc((100% - 40px) / 5); /* minus header height, divide by 5 rows */
+  transition: background 0.3s ease;
+}
+
+th {
+  background: #ff4f4f;
+  color: #fff;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  height: 40px; /* fixed header height */
+}
+
+/* === Row Colors === */
+tr:nth-child(even) { background: #f9f9f9; }
+tr:nth-child(odd) { background: #ffffff; }
+tr:hover { background: #f0f0f0; }
+
+/* === Status Colors === */
+.delay { 
+  color: #d60000;
+  font-weight: 700;
+  background: #ffe6e6;
+}
+.on-time { 
+  color: #008800;
+  font-weight: 700;
+  background: #e6ffe6;
+}
+
+
+/* === Responsive === */
+@media (max-width: 768px) {
+  th, td { font-size: 14px; }
+  h1 { font-size: 1.5rem; }
+}
+</style>
+</head>
+<body>
+  <h1>Production Dashboard</h1>
+  <div class="table-container">
+    <table>
+      <thead>
+        <tr>
+          <th>Job No.</th>
+          <th>Client Name</th>
+          <th>Flow Rate</th>
+          <th>Delivery Date</th>
+          <th>Current Process</th>
+          <th>Comments</th>
+          <th>Plan End</th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody id="data-body">
+        <tr><td colspan="8">Loading...</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+<script>
+/* === Google Sheet Config === */
+const sheetID = "1fUhRMVgo4YpwssVGXM_n0ABfWz-1dI9MHr5X8K44-GQ";
+const sheetGID = "153297639";
+const baseUrl = `https://docs.google.com/spreadsheets/d/${sheetID}/gviz/tq?gid=${sheetGID}`;
+const DISPLAY_COUNT = 5; // show 5 rows at once
+
+let allData = [];
+let batchIndex = 0;
+
+/* === Date Formatter === */
+function formatDate(val) {
+  if (!val) return "";
+  if (val.f) return val.f;
+  if (typeof val.v === "number") {
+    const epoch = new Date(1899, 11, 30);
+    epoch.setDate(epoch.getDate() + val.v);
+    return epoch.toLocaleDateString("en-GB", { day: "2-digit", month: "2-digit", year: "numeric" });
+  }
+  if (val.v) return new Date(val.v).toLocaleDateString("en-GB", { day: "2-digit", month: "2-digit", year: "numeric" });
+  return "";
+}
+
+/* === Process Data === */
+function processData(json) {
+  allData = json.table.rows
+    .filter(r => r.c && r.c[17]?.v?.toString().trim().toUpperCase() === "YES")
+    .map(r => {
+      let jobNo = r.c[1]?.v ?? "";
+      let delay = r.c[16]?.v ?? "";
+      let statusText = (!delay || delay.toString().trim().toUpperCase() === "NO") ? "ON TIME" : "DELAYED";
+      let statusClass = (statusText === "DELAYED") ? "delay" : "on-time";
+
+      return {
+        jobNo: String(jobNo),
+        client: r.c[2]?.v ?? "",
+        flow: r.c[5]?.v ?? "",
+        delDate: formatDate(r.c[7]),
+        process: r.c[11]?.v ?? "",
+        comments: r.c[12]?.v ?? "",
+        planEnd: formatDate(r.c[14]),
+        statusText,
+        statusClass
+      };
+    });
+}
+
+/* === Render Data === */
+function renderData() {
+  const tbody = document.getElementById("data-body");
+  tbody.innerHTML = "";
+
+  if (allData.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="8">No active records found</td></tr>`;
+    return;
+  }
+
+  let start = batchIndex * DISPLAY_COUNT;
+  let end = start + DISPLAY_COUNT;
+  if (end > allData.length) end = allData.length;
+
+  let batch = allData.slice(start, end);
+
+  batch.forEach(row => {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `
+      <td>${row.jobNo}</td>
+      <td>${row.client}</td>
+      <td>${row.flow}</td>
+      <td>${row.delDate}</td>
+      <td>${row.process}</td>
+      <td>${row.comments}</td>
+      <td>${row.planEnd}</td>
+      <td class="${row.statusClass}">${row.statusText}</td>
+    `;
+    tbody.appendChild(tr);
+  });
+
+  // Fill empty rows if fewer than DISPLAY_COUNT
+  for (let i = batch.length; i < DISPLAY_COUNT; i++) {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td colspan="8">&nbsp;</td>`;
+    tbody.appendChild(tr);
+  }
+
+  batchIndex++;
+  if (batchIndex >= Math.ceil(allData.length / DISPLAY_COUNT)) batchIndex = 0;
+}
+
+/* === Fetch Data === */
+function fetchData() {
+  const cacheBuster = new Date().getTime();
+  const finalUrl = `${baseUrl}&t=${cacheBuster}`;
+
+  fetch(finalUrl)
+    .then(res => res.text())
+    .then(rep => {
+      const json = JSON.parse(rep.substring(47).slice(0, -2));
+      processData(json);
+    })
+    .catch(err => {
+      console.error("Error:", err);
+      document.getElementById("data-body").innerHTML =
+        `<tr><td colspan="8">Error loading data</td></tr>`;
+    });
+}
+
+/* === Run on Load === */
+fetchData();
+setInterval(fetchData, 20000);
+setInterval(renderData, 5000);
+</script>
+</body>
+</html>
